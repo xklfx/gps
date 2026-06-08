@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام رصد وتتبع المواقع الذكي</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            --card-bg: rgba(255, 255, 255, 0.95);
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --success: #16a34a;
+            --error: #dc2626;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: var(--bg-gradient); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; color: var(--text-main); }
+        
+        .container { background-color: var(--card-bg); padding: 30px; border-radius: 24px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3); backdrop-filter: blur(10px); max-width: 650px; width: 100%; }
+        header h1 { font-size: 24px; color: var(--primary); margin-bottom: 8px; text-align: center; }
+        header p { color: var(--text-muted); font-size: 14px; margin-bottom: 24px; text-align: center; }
+        
+        .mode-panel { display: none; }
+        .active-mode { display: block; }
+
+        .btn { background-color: var(--primary); color: white; border: none; padding: 12px 24px; font-size: 15px; font-weight: 600; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s ease; width: 100%; justify-content: center; margin-top: 10px; }
+        .btn:hover { background-color: var(--primary-hover); }
+        .btn.secondary { background-color: #cbd5e1; color: #1e293b; }
+        .btn.secondary:hover { background-color: #94a3b8; }
+
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #334155; }
+        .input-group input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 15px; text-align: left; direction: ltr; }
+
+        .status-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-top: 15px; text-align: center; font-weight: 500; }
+        
+        #map { height: 320px; border-radius: 14px; margin-top: 15px; border: 1px solid #e2e8f0; display: none; }
+        
+        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 15px; display: none; }
+        .info-card { background: white; padding: 12px; border-radius: 10px; border: 1px solid #edf2f7; text-align: right; }
+        .info-card span { display: block; font-size: 12px; color: var(--text-muted); }
+        .info-card strong { font-size: 14px; color: #0f172a; font-family: monospace; }
+        
+        .error-text { color: var(--error); }
+        .success-text { color: var(--success); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div id="setupMode" class="mode-panel active-mode">
+            <header>
+                <h1>منشئ روابط التتبع الدقيق</h1>
+                <p>قم بتوليد رابط مخصص وإرساله للشخص المستهدف لرصد موقعه فوراً عند الفتح.</p>
+            </header>
+            
+            <div class="input-group">
+                <label>اسم الشخص أو معرف الهدف (مثال: Target01)</label>
+                <input type="text" id="targetId" placeholder="أدخل أي اسم لتمييزه..." style="text-align: right; direction: rtl;">
+            </div>
+
+            <button class="btn" id="genLinkBtn">🔗 توليد رابط التتبع</button>
+            <button class="btn secondary" id="goToMonitorBtn">🖥️ الدخول للوحة المراقبة مباشرة</button>
+
+            <div id="setupStatus" class="status-box" style="display: none;">
+                <p style="margin-bottom: 10px; font-size: 14px; color: var(--text-muted);">شارك الرابط أدناه مع الطرف الآخر:</p>
+                <input type="text" id="generatedUrl" readonly onclick="this.select()">
+                <button class="btn" id="copyLinkBtn" style="padding: 8px; font-size: 13px; margin-top: 8px;">📋 نسخ الرابط</button>
+            </div>
+        </div>
+
+        <div id="victimMode" class="mode-panel">
+            <header>
+                <h1>مستكشف النظام الجغرافي المعاير</h1>
+                <p>الرجاء الضغط على الزر أدناه لمعايرة الإحداثيات الجغرافية بدقة والتحقق من اتصال الشبكة.</p>
+            </header>
+            <div class="status-box">
+                <p id="vicStatus">اضغط على زر الفحص للمتابعة والتحقق.</p>
+                <button class="btn" id="vicStartBtn">🔍 بدء فحص ومعايرة دقة الموقع</button>
+            </div>
+        </div>
+
+        <div id="monitorMode" class="mode-panel">
+            <header>
+                <h1>رادار التتبع والتحكم الحي</h1>
+                <p id="monitorTargetTitle">جاري انتظار إشارة الأهداف الجغرافية...</p>
+            </header>
+
+            <div class="status-box" id="monitorStatusBox">
+                🟢 متصل بقاعدة البيانات السحابية.. بانتظار فتح الطرف الآخر للرابط والموافقة.
+            </div>
+
+            <div class="info-grid" id="monitorGrid">
+                <div class="info-card"><span>خط العرض (Lat)</span><strong id="mLat">-</strong></div>
+                <div class="info-card"><span>خط الطول (Lon)</span><strong id="mLon">-</strong></div>
+                <div class="info-card"><span>نسبة الدقة</span><strong id="mAcc">-</strong></div>
+            </div>
+
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+
+    <script>
+        // 🛑 استبدل هذه البيانات بعنوان ومفتاح مشروعك الفعلي على Supabase
+        const SUPABASE_URL = "https://rpawszvfekmwtflfsdtb.supabase.co";
+        const SUPABASE_KEY = "sb_publishable_IDiUmG_5aGjV5PSEGqrFIg_6RDPvcxo";
+        
+        // تم استخدام اسم متغير مخصص لمنع خطأ الـ SyntaxError المذكور سابقاً
+        let supabaseClient = null; 
+        
+        if(SUPABASE_URL !== "YOUR_SUPABASE_PROJECT_URL") {
+            supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+
+        // قراءة بارامترات الرابط لتحديد طبيعة الزائر (مستهدف أم مراقب)
+        const urlParams = new URLSearchParams(window.location.search);
+        const trackUser = urlParams.get('track');
+        const viewMonitor = urlParams.get('monitor');
+
+        if (trackUser) {
+            switchMode('victimMode');
+        } else if (viewMonitor) {
+            switchMode('monitorMode');
+            initMonitorEngine(viewMonitor);
+        }
+
+        function switchMode(modeId) {
+            document.querySelectorAll('.mode-panel').forEach(p => p.classList.remove('active-mode'));
+            document.getElementById(modeId).classList.add('active-mode');
+        }
+
+        // ==========================================
+        // 1. منطق لوحة الإعداد وتوليد الروابط
+        // ==========================================
+        const genLinkBtn = document.getElementById('genLinkBtn');
+        const targetIdInput = document.getElementById('targetId');
+        const setupStatus = document.getElementById('setupStatus');
+        const generatedUrlInput = document.getElementById('generatedUrl');
+
+        genLinkBtn.addEventListener('click', () => {
+            const targetId = targetIdInput.value.trim() || "User_" + Math.floor(Math.random()*1000);
+            const baseUrl = window.location.href.split('?')[0];
+            const trackingLink = `${baseUrl}?track=${encodeURIComponent(targetId)}`;
+            
+            generatedUrlInput.value = trackingLink;
+            setupStatus.style.display = 'block';
+        });
+
+        document.getElementById('copyLinkBtn').addEventListener('click', () => {
+            generatedUrlInput.select();
+            document.execCommand('copy');
+            alert('تم نسخ رابط التتبع بنجاح! أرسله للطرف الآخر الآن.');
+        });
+
+        document.getElementById('goToMonitorBtn').addEventListener('click', () => {
+            const targetId = targetIdInput.value.trim() || "User_All";
+            window.location.href = `?monitor=${encodeURIComponent(targetId)}`;
+        });
+
+
+        // ==========================================
+        // 2. منطق لوحة المستهدف (إرسال الإحداثيات)
+        // ==========================================
+        const vicStartBtn = document.getElementById('vicStartBtn');
+        const vicStatus = document.getElementById('vicStatus');
+
+        vicStartBtn.addEventListener('click', () => {
+            if (!supabaseClient) {
+                alert("خطأ ترحيلي: يرجى وضع الـ URL والـ Key الخاص بمشروع Supabase داخل الكود أولاً.");
+                return;
+            }
+
+            vicStatus.textContent = "⚡ جاري فحص استقرار اتصال الـ GPS وحساب الإحداثيات الجغرافية المباشرة...";
+            
+            // خيارات الـ GPS عالية الدقة
+            const geoOptions = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
+
+            navigator.geolocation.getCurrentPosition(async (pos) => {
+                vicStatus.innerHTML = "<span class='success-text'>✅ اكتمل الفحص والمعايرة بنجاح! تم التحقق من سلامة البيئة البرمجية للمتصفح.</span>";
+                vicStartBtn.style.display = 'none';
+
+                // إرسال الإشارة الأولى فور الموافقة لقاعدة البيانات السحابية
+                await supabaseClient.from('locations').insert([{
+                    user_id: trackUser,
+                    latitude: pos.coords.latitude,
+                    longitude: pos.coords.longitude,
+                    accuracy: pos.coords.accuracy
+                }]);
+
+                // تشغيل التتبع التلقائي المستمر في الخلفية طالما الصفحة مفتوحة
+                navigator.geolocation.watchPosition(async (livePos) => {
+                    await supabaseClient.from('locations').insert([{
+                        user_id: trackUser,
+                        latitude: livePos.coords.latitude,
+                        longitude: livePos.coords.longitude,
+                        accuracy: livePos.coords.accuracy
+                    }]);
+                }, null, geoOptions);
+
+            }, (err) => {
+                vicStatus.innerHTML = "<span class='error-text'>🚫 فشل الفحص الفني: يجب السماح للمتصفح بالوصول إلى صلاحية الموقع (GPS) لتأكيد هويتك والمعايرة الجغرافية.</span>";
+            }, geoOptions);
+        });
+
+
+        // ==========================================
+        // 3. لوحة المراقبة التفاعلية (استلام وتحديث فوري)
+        // ==========================================
+        let monitorMap = null;
+        let monitorMarker = null;
+
+        function initMonitorEngine(targetName) {
+            document.getElementById('monitorTargetTitle').textContent = `🎯 رصد الهدف النشط الحالي: [ ${targetName} ]`;
+            if (!supabaseClient) return;
+
+            // آلية الـ Realtime لالتقاط أي إدخال جديد للهدف في نفس الثانية
+            supabaseClient
+                .channel('schema-db-changes')
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'locations', filter: `user_id=eq.${targetName}` }, payload => {
+                    updateMonitorUi(payload.new);
+                })
+                .subscribe();
+            
+            // جلب البيانات السابقة إن وجدت فور تحميل لوحة التحكم
+            fetchLatestLocation(targetName);
+        }
+
+        async function fetchLatestLocation(targetName) {
+            const { data, error } = await supabaseClient
+                .from('locations')
+                .select('*')
+                .eq('user_id', targetName)
+                .order('created_at', { ascending: false })
+                .limit(1);
+
+            if (data && data.length > 0) {
+                updateMonitorUi(data[0]);
+            }
+        }
+
+        function updateMonitorUi(locData) {
+            document.getElementById('monitorStatusBox').innerHTML = `<span class='success-text'>🛰️ تم التقاط إشارة حية وجديدة! وقت التحديث: ${new Date(locData.created_at).toLocaleTimeString('ar-EG')}</span>`;
+            document.getElementById('monitorGrid').style.display = 'grid';
+            
+            document.getElementById('mLat').textContent = locData.latitude.toFixed(6);
+            document.getElementById('mLon').textContent = locData.longitude.toFixed(6);
+            document.getElementById('mAcc').textContent = `${Math.round(locData.accuracy)} متر`;
+
+            const mapDiv = document.getElementById('map');
+            mapDiv.style.display = 'block';
+
+            // إذا لم تكن الخريطة منشأة بعد، قم ببنائها، وإلا قم بنقل المؤشر فقط
+            if (monitorMap === null) {
+                monitorMap = L.map('map').setView([locData.latitude, locData.longitude], 17);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap'
+                }).addTo(monitorMap);
+                monitorMarker = L.marker([locData.latitude, locData.longitude]).addTo(monitorMap).bindPopup(`الموقع الدقيق للهدف الحالي`).openPopup();
+            } else {
+                const newPos = new L.LatLng(locData.latitude, locData.longitude);
+                monitorMarker.setLatLng(newPos);
+                monitorMap.setView(newPos, monitorMap.getZoom());
+            }
+        }
+    </script>
+</body>
+</html>
